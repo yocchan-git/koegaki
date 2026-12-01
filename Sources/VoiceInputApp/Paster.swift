@@ -19,12 +19,21 @@ enum Paster {
         }
     }
 
-    static func paste(_ text: String, restoreClipboard: Bool) async {
+    enum PasteOutcome: Equatable {
+        /// ⌘Vを送って貼り付けた
+        case pasted
+        /// アクセシビリティ未許可のため、クリップボードに残した
+        case leftOnClipboard
+    }
+
+    @discardableResult
+    static func paste(_ text: String, restoreClipboard: Bool) async -> PasteOutcome {
         let pasteboard = NSPasteboard.general
         let saved = restoreClipboard ? snapshot(pasteboard) : nil
 
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+        let writtenChangeCount = pasteboard.changeCount
 
         // 長押しモードの直後は ⌃⌥ がまだ押されていることがあるので、離されるまで少し待つ
         await waitForModifierRelease()
@@ -33,17 +42,20 @@ enum Paster {
         guard isTrusted else {
             // 権限がない場合はクリップボードに残したままにして、手動で貼り付けてもらう
             NSSound.beep()
-            return
+            return .leftOnClipboard
         }
         sendCommandV()
 
-        guard let saved else { return }
+        guard let saved else { return .pasted }
         // 貼り付け先アプリがクリップボードを読み終わるのを待ってから戻す
         try? await Task.sleep(for: .milliseconds(600))
+        // この間にユーザーや他のアプリがコピーしていたら、上書きしないで戻さない
+        guard pasteboard.changeCount == writtenChangeCount else { return .pasted }
         pasteboard.clearContents()
         if !saved.isEmpty {
             pasteboard.writeObjects(saved)
         }
+        return .pasted
     }
 
     private static func snapshot(_ pasteboard: NSPasteboard) -> [NSPasteboardItem] {

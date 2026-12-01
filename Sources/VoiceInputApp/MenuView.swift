@@ -6,6 +6,7 @@ struct MenuView: View {
 
     var body: some View {
         Text(state.phase.label)
+        Text("右⌘を押している間だけ録音(⌃⌥Spaceでも可)")
         if case .error = state.phase {
             Button("エラー表示を消す") { state.clearError() }
         }

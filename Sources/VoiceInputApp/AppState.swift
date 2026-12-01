@@ -21,7 +21,7 @@ final class AppState: ObservableObject {
 
         var label: String {
             switch self {
-            case .idle: return "待機中(⌃⌥Spaceで録音)"
+            case .idle: return "待機中(右⌘長押しで録音)"
             case .recording: return "録音中…"
             case .processing: return "文字起こし・整形中…"
             case .error(let message): return "エラー: \(message)"
@@ -42,9 +42,12 @@ final class AppState: ObservableObject {
 
     private let recorder = AudioRecorder()
     private let hotkey = HotkeyManager()
+    private let rightCommand = RightCommandHoldMonitor()
     private let history = HistoryLog(fileURL: ConfigStore.historyURL)
     private var targetContext = AppContext()
     private var pressStartedAt: Date?
+    /// 右⌘の長押しで録音を始めたか(⌃⌥Spaceでの録音と区別する)
+    private var recordingByRightCommand = false
 
     init() {
         let loaded = ConfigStore.loadOrCreate()
@@ -54,6 +57,11 @@ final class AppState: ObservableObject {
         hotkey.onPress = { [weak self] in self?.hotkeyPressed() }
         hotkey.onRelease = { [weak self] in self?.hotkeyReleased() }
         hotkey.register()
+
+        rightCommand.onPress = { [weak self] in self?.rightCommandPressed() ?? false }
+        rightCommand.onRelease = { [weak self] in self?.rightCommandReleased() }
+        rightCommand.onCancel = { [weak self] in self?.cancelRecording() }
+        rightCommand.start()
 
         if !Paster.isTrusted {
             Paster.promptForAccessibility()
@@ -71,6 +79,7 @@ final class AppState: ObservableObject {
         case .recording:
             // トグルモードで録音中 → 2回目の押下で停止
             pressStartedAt = nil
+            recordingByRightCommand = false
             stopAndProcess()
         case .processing:
             NSSound.beep()
@@ -85,6 +94,37 @@ final class AppState: ObservableObject {
             stopAndProcess()
         }
         // 短押しなら録音を続け、次の押下で停止する
+    }
+
+    // MARK: - 右⌘の長押し
+
+    /// 右⌘が押された。録音を始めたら true(録音中・処理中は無視して false)
+    private func rightCommandPressed() -> Bool {
+        refreshPermissions()
+        switch phase {
+        case .idle, .error:
+            pressStartedAt = nil
+            startRecording()
+            recordingByRightCommand = (phase == .recording)
+            return recordingByRightCommand
+        case .recording, .processing:
+            return false
+        }
+    }
+
+    private func rightCommandReleased() {
+        guard recordingByRightCommand, phase == .recording else { return }
+        stopAndProcess()
+    }
+
+    /// 録音を取り消す。音声は破棄し、何も送らず、停止音も鳴らさない
+    func cancelRecording() {
+        guard recordingByRightCommand, phase == .recording else { return }
+        recordingByRightCommand = false
+        if let recording = recorder.stop() {
+            try? FileManager.default.removeItem(at: recording.url)
+        }
+        phase = .idle
     }
 
     // MARK: - 録音
@@ -116,17 +156,19 @@ final class AppState: ObservableObject {
     }
 
     private func stopAndProcess() {
+        recordingByRightCommand = false
         guard let recording = recorder.stop() else {
             phase = .idle
             return
         }
-        Sounds.stop()
 
+        // 短すぎる録音(右⌘のちょっとした接触など)は音も鳴らさず黙って捨てる
         guard recording.duration >= Self.minimumAudioSeconds else {
             try? FileManager.default.removeItem(at: recording.url)
             phase = .idle
             return
         }
+        Sounds.stop()
 
         let pipeline: DictationPipeline
         do {
@@ -155,14 +197,20 @@ final class AppState: ObservableObject {
                 lastResult = result
                 try? history.append(result)
 
+                var outcome = Paster.PasteOutcome.pasted
                 if !result.finalText.isEmpty {
-                    await Paster.paste(result.finalText, restoreClipboard: restoreClipboard)
+                    outcome = await Paster.paste(result.finalText, restoreClipboard: restoreClipboard)
                 }
+
+                var messages: [String] = []
                 if let formatError = result.formatError {
-                    phase = .error("整形に失敗したため文字起こしをそのまま入力しました(\(formatError))")
-                } else {
-                    phase = .idle
+                    messages.append("整形に失敗したため文字起こしをそのまま入力しました(\(formatError))")
                 }
+                if outcome == .leftOnClipboard {
+                    refreshPermissions()
+                    messages.append("アクセシビリティが未許可のため、結果をクリップボードに残しました(⌘Vで貼り付けてください)")
+                }
+                phase = messages.isEmpty ? .idle : .error(messages.joined(separator: " / "))
             } catch {
                 phase = .error(error.localizedDescription)
             }
