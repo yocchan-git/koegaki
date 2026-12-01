@@ -1,0 +1,62 @@
+# AGENTS.md — voice-input 実装規約
+
+このリポジトリを実装・修正するAIエージェント向けの規約。仕様は `SPEC.md` を正とする。
+
+## 1. 完了の定義
+
+以下が **すべて成功** することが、あらゆる変更の完了条件。
+
+```
+swift build && swift test && ./scripts/build.sh
+```
+
+- コンパイラの警告は0でなくてよいが、エラーは0が必須
+- `swift test` はXcode本体(Command Line Toolsだけでは不可)が必要
+- UIや権限まわり(録音・貼り付け・ホットキー)はテストできないので、変更した場合は「8. 手動確認」の項目を人間に依頼する
+
+## 2. モジュール境界
+
+- `Sources/VoiceCore` は **Foundation以外をimportしない**(AppKit / SwiftUI / AVFoundation / Carbon / Security は禁止)。iOS版でそのまま使うため
+- ネットワーク処理は `#if canImport(FoundationNetworking)` を付ける(Linuxでのテスト用)
+- OSに依存する処理(録音、ホットキー、前面アプリ、貼り付け、キーチェーン、UI)は `Sources/VoiceInputApp` に置く
+- 新しい文字起こし・清書の方式は `Transcriber` / `TextFormatter` プロトコルの実装として追加し、`DictationPipeline` は変更しない
+
+## 3. 秘密情報とプライバシー
+
+- APIキーはキーチェーン(`KeychainStore`)にだけ保存する。UserDefaults・ファイル・ログ・エラーメッセージに出さない
+- リポジトリにAPIキー・`.env`・個人の履歴ファイルをコミットしない
+- LLMに送るのは文字起こしとアプリ名まで。ウィンドウタイトルや画面の内容を送る変更は、仕様の更新と人間の承認が必要
+- 履歴(`history.jsonl`)は端末内だけに置く。テレメトリを追加しない
+
+## 4. 清書プロンプト
+
+- `FormatPromptBuilder` が日本語特化の価値の中心。変更したら `FormatPromptBuilderTests` を更新する
+- 「文字起こしに答えない」「言っていないことを足さない」「本文だけを出力する」の3ルールは削除しない
+- 文体ごとの指示は `DefaultConfig.swift` の `StyleProfile.instructions` に書き、プロンプト本体に文体固有の分岐を入れない
+
+## 5. 並行処理
+
+- `AppState` は `@MainActor`。UIの状態(`phase` など)はメインアクターからだけ変更する
+- ホットキーのコールバック(Carbon)は `DispatchQueue.main` → `MainActor.assumeIsolated` でメインに戻す
+- `VoiceCore` の型は `Sendable` に保つ
+
+## 6. 権限
+
+- マイク: `Info.plist` の `NSMicrophoneUsageDescription` と `AVCaptureDevice.requestAccess`
+- アクセシビリティ: ⌘Vの送信とウィンドウタイトルの取得に必要。未許可でも落ちず、クリップボードに残す動作にする
+- App Sandboxは使わない(⌘Vの送信ができないため)。配布はApp Store外を想定
+
+## 7. 設定ファイル
+
+- `config.json` のスキーマ(`VoiceConfig`)を変える場合は、古いファイルも読めるように `decodeIfPresent` で既定値を補う
+- 読み込みに失敗しても初期設定で動かし、ユーザーのファイルは上書きしない
+
+## 8. 手動確認(UI・権限を変更したとき)
+
+1. `./scripts/build.sh && open build/VoiceInput.app` でメニューバーにマイクのアイコンが出る
+2. 設定画面でAPIキーを保存できる
+3. テキストエディットで ⌃⌥Space を短押し → 話す → 短押し で清書された文が入る
+4. 長押しで話して離すと入る
+5. ChromeでGitHubのコメント欄を開いて入力すると、GitHub向けの文体になる
+6. 貼り付け後、元のクリップボードの内容が戻っている
+7. Anthropicのキーを空にして「LLMで整形する」をオンのまま使うと、キー未設定のエラーが出る
