@@ -34,17 +34,16 @@ public struct AnthropicFormatter: TextFormatter {
         guard !apiKey.isEmpty else { throw VoiceCoreError.missingAPIKey("Anthropic") }
 
         struct Message: Encodable { let role: String; let content: String }
+        // temperature は送らない。Claude Haiku 5.5 以降は既定値以外を送ると400になる
         struct Body: Encodable {
             let model: String
             let max_tokens: Int
-            let temperature: Double
             let system: String
             let messages: [Message]
         }
         let body = Body(
             model: model,
             max_tokens: maxTokens,
-            temperature: 0,
             system: prompt.system,
             messages: [Message(role: "user", content: prompt.user)]
         )

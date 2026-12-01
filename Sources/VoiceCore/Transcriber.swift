@@ -36,7 +36,12 @@ public struct OpenAITranscriber: Transcriber {
 
         var form = MultipartForm()
         form.addField("model", model)
-        form.addField("language", language)
+        // gpt-transcribe は単数の language の代わりに languages[] を受け取る(両方は送らない)
+        if model.hasPrefix("gpt-transcribe") {
+            form.addField("languages[]", language)
+        } else {
+            form.addField("language", language)
+        }
         form.addField("response_format", "json")
         let terms = hints.filter { !$0.isEmpty }
         if !terms.isEmpty {
