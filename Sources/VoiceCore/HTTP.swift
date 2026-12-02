@@ -40,6 +40,9 @@ extension VoiceCoreError {
                 }
             }
             return message
+        case "format_quota_exceeded":
+            // 清書だけの失敗。文字起こしはそのまま入力される
+            return "今月の清書の回数が上限に達したため、文字起こしをそのまま入力しました"
         case "subscription_inactive":
             return "無料体験または契約が終了しています。設定画面から契約を確認してください"
         case "unauthorized":

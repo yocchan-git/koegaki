@@ -13,7 +13,7 @@ struct VoiceInputApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuView()
+            MenuView(updater: appDelegate.updater)
                 .environmentObject(state)
         } label: {
             // state は @StateObject ではないので、変化を監視するビューを挟む(アイコンと残り時間を更新するため)

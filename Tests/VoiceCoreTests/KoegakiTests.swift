@@ -124,6 +124,19 @@ final class KoegakiTests: XCTestCase {
         }
     }
 
+    func testFormatQuotaExceededFallsBackToTranscript() async {
+        StubURLProtocol.reset()
+        StubURLProtocol.steps = [.status(429, Data(#"{"error":"format_quota_exceeded"}"#.utf8))]
+        let formatter = KoegakiFormatter(baseURL: base, token: secretToken, session: StubURLProtocol.session())
+        do {
+            _ = try await formatter.format(FormatPrompt(system: "S", user: "U"))
+            XCTFail("429はエラーになるはず")
+        } catch {
+            XCTAssertEqual(error as? VoiceCoreError, .serviceError(code: "format_quota_exceeded", resetsAt: nil))
+            XCTAssertEqual(error.localizedDescription, "今月の清書の回数が上限に達したため、文字起こしをそのまま入力しました")
+        }
+    }
+
     func testSubscriptionInactiveAndUnauthorized() async {
         StubURLProtocol.reset()
         StubURLProtocol.steps = [
@@ -164,6 +177,7 @@ final class KoegakiTests: XCTestCase {
             (402, #"{"error":"subscription_inactive"}"#),
             (429, #"{"error":"quota_exceeded","resets_at":"2026-12-15T00:00:00Z"}"#),
             (429, #"{"error":"rate_limited"}"#),
+            (429, #"{"error":"format_quota_exceeded"}"#),
             (413, #"{"error":"audio_too_long"}"#),
             (413, #"{"error":"input_too_long"}"#),
             (400, #"{"error":"invalid_audio"}"#),

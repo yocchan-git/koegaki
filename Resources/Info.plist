@@ -33,6 +33,10 @@
 	</array>
 	<key>KoegakiServerURL</key>
 	<string>https://koegaki.example.workers.dev</string>
+	<key>SUFeedURL</key>
+	<string>https://koegaki.pages.dev/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string></string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>

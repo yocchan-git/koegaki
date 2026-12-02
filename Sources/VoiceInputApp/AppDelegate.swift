@@ -9,6 +9,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return AppState()
     }()
 
+    /// 自動アップデート(Sparkle)。最初に使われたときに作る
+    @MainActor
+    lazy var updater = Updater()
+
+    @MainActor
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // 起動時に作って、自動チェックを始める
+        _ = updater
+    }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSAppleEventManager.shared().setEventHandler(
             self,

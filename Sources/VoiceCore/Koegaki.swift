@@ -27,7 +27,7 @@ enum KoegakiHTTP {
         guard let decoded = try? JSONDecoder().decode(Body.self, from: Data(body.utf8)) else { return error }
         let known: Set<String> = [
             "unauthorized", "subscription_inactive", "quota_exceeded", "rate_limited",
-            "audio_too_long", "input_too_long", "invalid_audio", "upstream_error",
+            "audio_too_long", "input_too_long", "invalid_audio", "upstream_error", "format_quota_exceeded",
         ]
         guard known.contains(decoded.error) else { return error }
         return VoiceCoreError.serviceError(code: decoded.error, resetsAt: decoded.resets_at.flatMap(parseDate))

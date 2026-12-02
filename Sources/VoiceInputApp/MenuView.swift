@@ -5,6 +5,7 @@ import VoiceCore
 struct MenuView: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.openWindow) private var openWindow
+    let updater: Updater
     @AppStorage(Prefs.Key.backend) private var backend = Prefs.defaultBackend.rawValue
 
     var body: some View {
@@ -54,6 +55,8 @@ struct MenuView: View {
             Text("設定…")
         }
         .keyboardShortcut(",")
+        Button("アップデートを確認…") { updater.checkForUpdates() }
+            .disabled(!updater.isConfigured)
         Button("初期設定をやり直す…") {
             openWindow(id: OnboardingWindow.id)
             NSApp.activate(ignoringOtherApps: true)
