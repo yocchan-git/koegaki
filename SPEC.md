@@ -60,9 +60,9 @@ Working name: **Koegaki**(声書き。旧名 VoiceInput。日本語特化の音�
 
 | データ | 場所 |
 |---|---|
-| APIキー | キーチェーン(サービス名 `VoiceInput`) |
+| APIキー | キーチェーン(サービス名 `Koegaki`。旧 `VoiceInput` からは初回起動時に移行) |
 | モデル名などの設定 | UserDefaults |
-| 文体・ルール・辞書 | `~/Library/Application Support/VoiceInput/config.json`(初回起動時に作成。手で編集してメニューから再読み込み) |
+| 文体・ルール・辞書 | `~/Library/Application Support/Koegaki/config.json`(初回起動時に作成。手で編集してメニューから再読み込み) |
 | 履歴 | 同フォルダの `history.jsonl`(整形前後のテキスト・所要時間。端末外には送らない) |
 | 録音ファイル | 一時フォルダ。文字起こしに成功したら削除。失敗した場合は最新の1件だけ残す |
 | サーバー経由の場合 | 音声と文字起こしはKoegakiのサーバーを通ってOpenAI・Anthropicに送られる。サーバーには保存しない。サーバーが持つのはメール・契約状態・利用秒数だけ |

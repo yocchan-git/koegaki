@@ -62,6 +62,10 @@ final class AppState: ObservableObject {
     private var limitWarningTask: Task<Void, Never>?
     private var limitStopTask: Task<Void, Never>?
 
+    /// koegaki:// のURLを受け取る入り口。処理は後のフェーズで作る
+    func handleURL(_ url: URL) {
+    }
+
     init() {
         let loaded = ConfigStore.loadOrCreate()
         config = loaded.config

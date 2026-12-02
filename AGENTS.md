@@ -55,7 +55,7 @@ swift build && swift test && ./scripts/build.sh
 
 ## 8. 手動確認(UI・権限を変更したとき)
 
-1. `./scripts/build.sh && open build/VoiceInput.app` でメニューバーにマイクのアイコンが出る
+1. `./scripts/build.sh && open build/Koegaki.app` でメニューバーにマイクのアイコンが出る
 2. 設定画面でAPIキーを保存できる
 3. テキストエディットで右⌘を押したまま話し、離すと清書された文が入る
 4. 右⌘を押したまま C を押すと(⌘C)録音が取り消され、何も入力されない

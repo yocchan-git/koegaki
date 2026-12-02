@@ -8,9 +8,11 @@ enum KeychainStore {
         case anthropic = "anthropic-api-key"
     }
 
-    private static let service = "VoiceInput"
+    private static let service = "Koegaki"
+    /// 旧名(VoiceInput)のサービス名。移行元としてだけ使う
+    static let legacyService = "VoiceInput"
 
-    private static func baseQuery(_ key: Key) -> [String: Any] {
+    private static func baseQuery(_ key: Key, service: String = service) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -19,7 +21,11 @@ enum KeychainStore {
     }
 
     static func get(_ key: Key) -> String? {
-        var query = baseQuery(key)
+        get(key, service: service)
+    }
+
+    private static func get(_ key: Key, service: String) -> String? {
+        var query = baseQuery(key, service: service)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
@@ -39,5 +45,20 @@ enum KeychainStore {
         var attributes = baseQuery(key)
         attributes[kSecValueData as String] = Data(trimmed.utf8)
         return SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess
+    }
+
+    /// 旧サービス(VoiceInput)の値を新サービス(Koegaki)へ移す。
+    /// 新しいほうに値がなく、古いほうにある場合だけ、コピーできたら古いほうを削除する。値は返さない・出力しない。
+    static func migrateLegacyService() {
+        for key in [Key.openAI, Key.anthropic] {
+            guard get(key, service: service) == nil,
+                  let legacy = get(key, service: legacyService)
+            else { continue }
+            var attributes = baseQuery(key)
+            attributes[kSecValueData as String] = Data(legacy.utf8)
+            if SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess {
+                SecItemDelete(baseQuery(key, service: legacyService) as CFDictionary)
+            }
+        }
     }
 }

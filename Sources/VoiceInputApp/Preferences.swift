@@ -8,6 +8,8 @@ enum Prefs {
         static let formatModel = "formatModel"
         static let formattingEnabled = "formattingEnabled"
         static let restoreClipboard = "restoreClipboard"
+
+        static let all = [transcribeModel, formatModel, formattingEnabled, restoreClipboard]
     }
 
     static let defaultTranscribeModel = "gpt-transcribe"
@@ -38,11 +40,14 @@ enum Prefs {
 }
 
 /// 文体・ルール・辞書(config.json)と履歴の置き場所
-/// ~/Library/Application Support/VoiceInput/
+/// ~/Library/Application Support/Koegaki/
 enum ConfigStore {
+    static var baseDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    }
+
     static var directory: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("VoiceInput", isDirectory: true)
+        let dir = baseDirectory.appendingPathComponent("Koegaki", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
