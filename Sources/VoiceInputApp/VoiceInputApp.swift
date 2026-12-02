@@ -20,6 +20,12 @@ struct VoiceInputApp: App {
             MenuBarLabel(state: state)
         }
 
+        Window("Koegakiの初期設定", id: OnboardingWindow.id) {
+            OnboardingView()
+                .environmentObject(state)
+        }
+        .windowResizability(.contentSize)
+
         Settings {
             SettingsView()
                 .environmentObject(state)
@@ -29,6 +35,7 @@ struct VoiceInputApp: App {
 
 private struct MenuBarLabel: View {
     @ObservedObject var state: AppState
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         HStack(spacing: 4) {
@@ -36,6 +43,12 @@ private struct MenuBarLabel: View {
             if let warning = state.recordingWarning {
                 Text(warning)
             }
+        }
+        // メニューバーのラベルは起動時に表示されるので、ここで初回のオンボーディングを開く
+        .task {
+            guard !Prefs.onboardingCompleted else { return }
+            openWindow(id: OnboardingWindow.id)
+            NSApp.activate(ignoringOtherApps: true)
         }
     }
 }

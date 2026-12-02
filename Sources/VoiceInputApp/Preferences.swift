@@ -12,6 +12,8 @@ enum Prefs {
         static let serverURLOverride = "serverURLOverride"
         static let activationState = "activationState"
         static let activationStateCreatedAt = "activationStateCreatedAt"
+        static let onboardingCompleted = "onboardingCompleted"
+        static let recordingKey = "recordingKey"
 
         static let all = [transcribeModel, formatModel, formattingEnabled, restoreClipboard]
     }
@@ -26,6 +28,22 @@ enum Prefs {
     }
 
     static let defaultBackend = Backend.koegaki
+
+    /// 長押しで録音するキー(右側の修飾キー)
+    enum RecordingKey: String, CaseIterable {
+        case rightCommand
+        case rightOption
+
+        /// 画面に出す表記(例: 右⌘)
+        var label: String {
+            switch self {
+            case .rightCommand: return "右⌘"
+            case .rightOption: return "右⌥"
+            }
+        }
+    }
+
+    static let defaultRecordingKey = RecordingKey.rightCommand
     /// 仮のURL。公開時に Info.plist の KoegakiServerURL で差し替える
     static let fallbackServerURL = "https://koegaki.example.workers.dev"
 
@@ -34,6 +52,17 @@ enum Prefs {
     static var backend: Backend {
         get { Backend(rawValue: defaults.string(forKey: Key.backend) ?? "") ?? defaultBackend }
         set { defaults.set(newValue.rawValue, forKey: Key.backend) }
+    }
+
+    static var recordingKey: RecordingKey {
+        get { RecordingKey(rawValue: defaults.string(forKey: Key.recordingKey) ?? "") ?? defaultRecordingKey }
+        set { defaults.set(newValue.rawValue, forKey: Key.recordingKey) }
+    }
+
+    /// 初回オンボーディングを終えたか
+    static var onboardingCompleted: Bool {
+        get { defaults.bool(forKey: Key.onboardingCompleted) }
+        set { defaults.set(newValue, forKey: Key.onboardingCompleted) }
     }
 
     /// サーバーのURL。開発用の serverURLOverride があれば優先する

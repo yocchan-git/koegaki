@@ -19,9 +19,9 @@ final class AppState: ObservableObject {
             }
         }
 
-        var label: String {
+        func label(recordingKey: Prefs.RecordingKey) -> String {
             switch self {
-            case .idle: return "待機中(右⌘長押しで録音)"
+            case .idle: return "待機中(\(recordingKey.label)長押しで録音)"
             case .recording: return "録音中…"
             case .processing: return "文字起こし・整形中…"
             case .error(let message): return "エラー: \(message)"
@@ -39,6 +39,8 @@ final class AppState: ObservableObject {
     @Published private(set) var config: VoiceConfig
     @Published private(set) var configError: String?
     @Published private(set) var accessibilityTrusted = Paster.isTrusted
+    /// 長押しで録音するキー
+    @Published private(set) var recordingKey = Prefs.recordingKey
     /// 録音の上限が近いときの案内(例: 「残り30秒」)
     @Published private(set) var recordingWarning: String?
     /// 直前に失敗した録音(最新の1件だけ)。文字起こしまで成功したら消す
@@ -61,12 +63,12 @@ final class AppState: ObservableObject {
 
     private let recorder = AudioRecorder()
     private let hotkey = HotkeyManager()
-    private let rightCommand = RightCommandHoldMonitor()
+    private let holdMonitor = RightModifierHoldMonitor()
     private let history = HistoryLog(fileURL: ConfigStore.historyURL)
     private var targetContext = AppContext()
     private var pressStartedAt: Date?
-    /// 右⌘の長押しで録音を始めたか(⌃⌥Spaceでの録音と区別する)
-    private var recordingByRightCommand = false
+    /// 録音キーの長押しで録音を始めたか(⌃⌥Spaceでの録音と区別する)
+    private var recordingByHoldKey = false
     /// 上限の予告と自動停止のタイマー(メインアクターのTask)
     private var limitWarningTask: Task<Void, Never>?
     private var limitStopTask: Task<Void, Never>?
@@ -176,10 +178,11 @@ final class AppState: ObservableObject {
         hotkey.onRelease = { [weak self] in self?.hotkeyReleased() }
         hotkey.register()
 
-        rightCommand.onPress = { [weak self] in self?.rightCommandPressed() ?? false }
-        rightCommand.onRelease = { [weak self] in self?.rightCommandReleased() }
-        rightCommand.onCancel = { [weak self] in self?.cancelRecording() }
-        rightCommand.start()
+        holdMonitor.key = recordingKey
+        holdMonitor.onPress = { [weak self] in self?.holdKeyPressed() ?? false }
+        holdMonitor.onRelease = { [weak self] in self?.holdKeyReleased() }
+        holdMonitor.onCancel = { [weak self] in self?.cancelRecording() }
+        holdMonitor.start()
 
         if !Paster.isTrusted {
             Paster.promptForAccessibility()
@@ -201,7 +204,7 @@ final class AppState: ObservableObject {
         case .recording:
             // トグルモードで録音中 → 2回目の押下で停止
             pressStartedAt = nil
-            recordingByRightCommand = false
+            recordingByHoldKey = false
             stopAndProcess()
         case .processing:
             NSSound.beep()
@@ -218,31 +221,31 @@ final class AppState: ObservableObject {
         // 短押しなら録音を続け、次の押下で停止する
     }
 
-    // MARK: - 右⌘の長押し
+    // MARK: - 録音キー(右⌘/右⌥)の長押し
 
-    /// 右⌘が押された。録音を始めたら true(録音中・処理中は無視して false)
-    private func rightCommandPressed() -> Bool {
+    /// 録音キーが押された。録音を始めたら true(録音中・処理中は無視して false)
+    private func holdKeyPressed() -> Bool {
         refreshPermissions()
         switch phase {
         case .idle, .error:
             pressStartedAt = nil
             startRecording()
-            recordingByRightCommand = (phase == .recording)
-            return recordingByRightCommand
+            recordingByHoldKey = (phase == .recording)
+            return recordingByHoldKey
         case .recording, .processing:
             return false
         }
     }
 
-    private func rightCommandReleased() {
-        guard recordingByRightCommand, phase == .recording else { return }
+    private func holdKeyReleased() {
+        guard recordingByHoldKey, phase == .recording else { return }
         stopAndProcess()
     }
 
     /// 録音を取り消す。音声は破棄し、何も送らず、停止音も鳴らさない
     func cancelRecording() {
-        guard recordingByRightCommand, phase == .recording else { return }
-        recordingByRightCommand = false
+        guard recordingByHoldKey, phase == .recording else { return }
+        recordingByHoldKey = false
         cancelLimitTimers()
         if let recording = recorder.stop() {
             try? FileManager.default.removeItem(at: recording.url)
@@ -281,7 +284,7 @@ final class AppState: ObservableObject {
     }
 
     private func stopAndProcess() {
-        recordingByRightCommand = false
+        recordingByHoldKey = false
         cancelLimitTimers()
         guard let recording = recorder.stop() else {
             phase = .idle
@@ -460,7 +463,25 @@ final class AppState: ObservableObject {
     }
 
     func refreshPermissions() {
-        accessibilityTrusted = Paster.isTrusted
+        let trusted = Paster.isTrusted
+        // 許可された直後は、起動時に作ったグローバル監視が届かないことがあるので作り直す
+        let justGranted = trusted && !accessibilityTrusted
+        accessibilityTrusted = trusted
+        if justGranted { holdMonitor.start() }
+    }
+
+    /// 録音キーを切り替える(再起動不要)。録音中なら取り消す
+    func setRecordingKey(_ key: Prefs.RecordingKey) {
+        guard key != recordingKey else { return }
+        cancelRecording()
+        Prefs.recordingKey = key
+        recordingKey = key
+        holdMonitor.key = key
+    }
+
+    /// APIキーをキーチェーンに保存する(設定画面とオンボーディングで共通)
+    func saveAPIKeys(openAI: String, anthropic: String) -> Bool {
+        KeychainStore.set(openAI, for: .openAI) && KeychainStore.set(anthropic, for: .anthropic)
     }
 
     func copyToClipboard(_ text: String) {

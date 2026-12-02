@@ -64,6 +64,18 @@ struct SettingsView: View {
             }
 
             Section("入力") {
+                Picker("録音キー", selection: Binding(
+                    get: { state.recordingKey },
+                    set: { state.setRecordingKey($0) }
+                )) {
+                    ForEach(Prefs.RecordingKey.allCases, id: \.self) { key in
+                        Text(key.label).tag(key)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text("選んだキーを押している間だけ録音します(他のキーを一緒に押すと取り消し)。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 Toggle("貼り付け後にクリップボードを元に戻す", isOn: $restoreClipboard)
                 Text("⌃⌥Space：短く押すと録音開始、もう一度押すと停止。長押しすると、押している間だけ録音します。")
                     .font(.callout)
@@ -200,7 +212,7 @@ struct SettingsView: View {
     }
 
     private func saveKeys() {
-        let ok = KeychainStore.set(openAIKey, for: .openAI) && KeychainStore.set(anthropicKey, for: .anthropic)
+        let ok = state.saveAPIKeys(openAI: openAIKey, anthropic: anthropicKey)
         savedMessage = ok ? "保存しました" : "保存に失敗しました"
     }
 }

@@ -4,14 +4,15 @@ import VoiceCore
 
 struct MenuView: View {
     @EnvironmentObject private var state: AppState
+    @Environment(\.openWindow) private var openWindow
     @AppStorage(Prefs.Key.backend) private var backend = Prefs.defaultBackend.rawValue
 
     var body: some View {
-        Text(state.phase.label)
+        Text(state.phase.label(recordingKey: state.recordingKey))
         if let warning = state.recordingWarning {
             Text("⏱ \(warning)(上限に達すると自動で入力します)")
         }
-        Text("右⌘を押している間だけ録音(⌃⌥Spaceでも可)")
+        Text("\(state.recordingKey.label)を押している間だけ録音(⌃⌥Spaceでも可)")
         if let notice = state.notice {
             Text(notice)
         }
@@ -53,6 +54,10 @@ struct MenuView: View {
             Text("設定…")
         }
         .keyboardShortcut(",")
+        Button("初期設定をやり直す…") {
+            openWindow(id: OnboardingWindow.id)
+            NSApp.activate(ignoringOtherApps: true)
+        }
 
         Divider()
         Button("終了") { NSApp.terminate(nil) }
