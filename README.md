@@ -10,7 +10,7 @@
 ## 必要なもの
 
 - macOS 14以降、Xcode(`swift test` に必要)
-- OpenAIのAPIキー(文字起こし)と、AnthropicのAPIキー(清書)
+- Koegakiのサーバー経由で使う(APIキー不要)か、OpenAIのAPIキー(文字起こし)とAnthropicのAPIキー(清書)を自分で用意する
 
 ## ビルドと起動
 
@@ -21,7 +21,7 @@ open build/Koegaki.app
 
 ## 初回セットアップ
 
-1. メニューバーのマイクのアイコン → 「設定…」で2つのAPIキーを入れて保存
+1. メニューバーのマイクのアイコン → 「設定…」で使い方を選ぶ。Koegakiなら「7日間無料で始める」、自分のAPIキーなら2つのキーを入れて保存
 2. アクセシビリティの許可を求められたら、システム設定で Koegaki をオンにする(貼り付け、右⌘長押しの検出、Chatwork/GitHubの判定に必要)
 3. 何かのテキスト欄で右⌘を押したまま話し、離す。初回はマイクの許可を求められる
 
@@ -57,4 +57,18 @@ Apple Development 証明書を使う場合は、`SIGN_IDENTITY` を指定しま�
 ```sh
 swift build
 swift test
+```
+
+### ログインの照合(state)
+
+「7日間無料で始める」は、使い捨ての `state`(24時間有効)を作って `<server>/checkout?state=...` を開きます。サーバーは決済後に `koegaki://activate?token=...&state=...` を返し、アプリは `state` が一致したときだけログインします。
+
+### 開発用のサーバーURL
+
+Koegakiのサーバー(課金用)の送り先は、既定では `Resources/Info.plist` の `KoegakiServerURL` です。ローカルのサーバーに向けるときは、次のように上書きします(`https` か、`localhost` などローカルの `http` だけ有効)。
+
+```sh
+defaults write app.koegaki.mac serverURLOverride http://localhost:8787
+# 元に戻す
+defaults delete app.koegaki.mac serverURLOverride
 ```

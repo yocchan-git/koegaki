@@ -31,6 +31,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>KoegakiServerURL</key>
+	<string>https://koegaki.example.workers.dev</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>

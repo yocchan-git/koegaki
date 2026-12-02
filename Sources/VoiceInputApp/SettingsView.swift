@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import SwiftUI
+import VoiceCore
 
 struct SettingsView: View {
     @EnvironmentObject private var state: AppState
@@ -8,6 +9,12 @@ struct SettingsView: View {
     @State private var openAIKey = KeychainStore.get(.openAI) ?? ""
     @State private var anthropicKey = KeychainStore.get(.anthropic) ?? ""
     @State private var savedMessage: String?
+    @State private var linkInput = ""
+    @State private var linkCode: KoegakiLinkCode?
+    @State private var accountMessage: String?
+    @State private var busy = false
+
+    @AppStorage(Prefs.Key.backend) private var backend = Prefs.defaultBackend.rawValue
 
     @AppStorage(Prefs.Key.transcribeModel) private var transcribeModel = Prefs.defaultTranscribeModel
     @AppStorage(Prefs.Key.formatModel) private var formatModel = Prefs.defaultFormatModel
@@ -16,20 +23,43 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("APIキー(キーチェーンに保存)") {
-                SecureField("OpenAI(文字起こし)", text: $openAIKey)
-                SecureField("Anthropic(整形)", text: $anthropicKey)
-                HStack {
-                    Button("保存") { saveKeys() }
-                    if let savedMessage {
-                        Text(savedMessage).foregroundStyle(.secondary)
-                    }
+            Section("使い方") {
+                Picker("使い方", selection: $backend) {
+                    Text("Koegaki").tag(Prefs.Backend.koegaki.rawValue)
+                    Text("自分のAPIキー").tag(Prefs.Backend.ownKeys.rawValue)
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Text(backend == Prefs.Backend.ownKeys.rawValue
+                     ? "OpenAI・Anthropicのキーを入れて、無料で直接使います。"
+                     : "APIキーは不要です。月980円(税込)、7日間無料、月10時間まで。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
 
-            Section("モデル") {
-                TextField("文字起こしモデル", text: $transcribeModel)
-                TextField("整形モデル", text: $formatModel)
+            if backend == Prefs.Backend.ownKeys.rawValue {
+                Section("APIキー(キーチェーンに保存)") {
+                    SecureField("OpenAI(文字起こし)", text: $openAIKey)
+                    SecureField("Anthropic(整形)", text: $anthropicKey)
+                    HStack {
+                        Button("保存") { saveKeys() }
+                        if let savedMessage {
+                            Text(savedMessage).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Section("モデル") {
+                    TextField("文字起こしモデル", text: $transcribeModel)
+                    TextField("整形モデル", text: $formatModel)
+                }
+            } else if state.loggedIn {
+                loggedInSection
+            } else {
+                loggedOutSection
+            }
+
+            Section("整形") {
                 Toggle("LLMで整形する(オフなら文字起こしをそのまま入力)", isOn: $formattingEnabled)
             }
 
@@ -55,6 +85,109 @@ struct SettingsView: View {
             // メニューバー常駐アプリなので、設定画面を前面に出す
             NSApp.activate(ignoringOtherApps: true)
             state.refreshPermissions()
+        }
+    }
+
+    // MARK: - Koegaki
+
+    @ViewBuilder
+    private var loggedOutSection: some View {
+        Section("Koegaki") {
+            Button("7日間無料で始める") { state.startCheckout() }
+            Text("ブラウザで登録すると、このアプリに自動でログインします。")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        Section("別のMacで使っている場合") {
+            TextField("コード", text: $linkInput)
+                .autocorrectionDisabled()
+            HStack {
+                Button("つなぐ") { connect() }
+                    .disabled(busy || linkInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                if let accountMessage {
+                    Text(accountMessage).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var loggedInSection: some View {
+        Section("Koegaki") {
+            if let account = state.account {
+                LabeledContent("メール", value: account.email ?? "-")
+                LabeledContent("状態", value: account.status.label)
+                LabeledContent("今月の残り時間", value: account.remainingText)
+                if let reset = account.resetDateText {
+                    LabeledContent("リセット日", value: reset)
+                }
+            } else if let error = state.accountError {
+                Text(error).foregroundStyle(.secondary)
+            } else {
+                Text("アカウント情報を取得中…").foregroundStyle(.secondary)
+            }
+            if let error = state.accountError, state.account != nil {
+                Text(error).foregroundStyle(.secondary)
+            }
+            Button("更新") { Task { await state.refreshAccount() } }
+        }
+        Section {
+            Button("契約の管理(解約・カード変更)") { openPortal() }
+                .disabled(busy)
+            Button("別のMacで使うためのコードを表示") { showLinkCode() }
+                .disabled(busy)
+            if let linkCode {
+                LabeledContent("コード", value: linkCode.code)
+                    .textSelection(.enabled)
+                if let expires = linkCode.expiresAt {
+                    Text("有効期限: \(expires.formatted(.dateTime.month().day().hour().minute().locale(Locale(identifier: "ja_JP"))))")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let accountMessage {
+                Text(accountMessage).foregroundStyle(.secondary)
+            }
+            Button("ログアウト") {
+                Task {
+                    await state.logout()
+                    linkCode = nil
+                    accountMessage = nil
+                }
+            }
+            .disabled(busy)
+        }
+    }
+
+    private func connect() {
+        busy = true
+        accountMessage = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await state.link(code: linkInput)
+                linkInput = ""
+            } catch {
+                accountMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func openPortal() {
+        busy = true
+        accountMessage = nil
+        Task {
+            defer { busy = false }
+            do { try await state.openPortal() } catch { accountMessage = error.localizedDescription }
+        }
+    }
+
+    private func showLinkCode() {
+        busy = true
+        accountMessage = nil
+        Task {
+            defer { busy = false }
+            do { linkCode = try await state.makeLinkCode() } catch { accountMessage = error.localizedDescription }
         }
     }
 

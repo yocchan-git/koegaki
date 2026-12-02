@@ -43,6 +43,15 @@ final class AppState: ObservableObject {
     @Published private(set) var recordingWarning: String?
     /// 直前に失敗した録音(最新の1件だけ)。文字起こしまで成功したら消す
     @Published private(set) var failedRecording: FailedRecording?
+    /// Koegakiのアカウント情報(未取得・未ログインなら nil)
+    @Published private(set) var account: KoegakiAccount?
+    /// 端末トークンを持っているか(Koegakiにログイン済みか)
+    @Published private(set) var loggedIn = !(KeychainStore.get(.deviceToken) ?? "").isEmpty
+    /// 起動時・ログイン時のアカウント情報の取得に失敗したときのメッセージ
+    @Published private(set) var accountError: String?
+    /// メニューに短く出す知らせ(例: ログインしました)
+    @Published private(set) var notice: String?
+    private var noticeTask: Task<Void, Never>?
 
     struct FailedRecording {
         let url: URL
@@ -62,8 +71,100 @@ final class AppState: ObservableObject {
     private var limitWarningTask: Task<Void, Never>?
     private var limitStopTask: Task<Void, Never>?
 
-    /// koegaki:// のURLを受け取る入り口。処理は後のフェーズで作る
+    /// koegaki://activate?token=... を受け取る(決済完了後にサーバーが開く)。それ以外のURLは無視する
     func handleURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "koegaki", url.host?.lowercased() == "activate" else { return }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let token = items.first(where: { $0.name == "token" })?.value?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let state = items.first(where: { $0.name == "state" })?.value
+
+        // 自分が「7日間無料で始める」で作った state と一致するときだけログインする(使い捨て)
+        var pending = Prefs.pendingActivation
+        let valid = ActivationChallenge.consume(state, pending: &pending)
+        Prefs.pendingActivation = pending
+        guard valid, !token.isEmpty else {
+            showNotice("ログインのリンクが無効でした。設定画面からもう一度お試しください")
+            return
+        }
+        completeLogin(token: token)
+    }
+
+    /// トークンを保存して Koegaki の使い方に切り替え、アカウント情報を取り直す
+    private func completeLogin(token: String) {
+        guard KeychainStore.set(token, for: .deviceToken) else {
+            accountError = "トークンをキーチェーンに保存できませんでした"
+            return
+        }
+        Prefs.backend = .koegaki
+        loggedIn = true
+        account = nil
+        showNotice("Koegakiにログインしました")
+        Task { await refreshAccount() }
+    }
+
+    private func showNotice(_ text: String) {
+        notice = text
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.notice = nil
+        }
+    }
+
+    // MARK: - Koegakiのアカウント
+
+    private func accountClient() -> KoegakiAccountClient {
+        KoegakiAccountClient(baseURL: Prefs.serverURL, token: KeychainStore.get(.deviceToken) ?? "")
+    }
+
+    /// アカウント情報を取り直す。silent のときは失敗を無視する(文字起こし成功のたびの更新用)
+    func refreshAccount(silent: Bool = false) async {
+        guard loggedIn else { return }
+        do {
+            account = try await accountClient().me()
+            accountError = nil
+        } catch {
+            if !silent { accountError = error.localizedDescription }
+        }
+    }
+
+    /// 「7日間無料で始める」。決済ページをブラウザで開く
+    func startCheckout() {
+        let challenge = ActivationChallenge.make()
+        Prefs.pendingActivation = challenge
+        var components = URLComponents(url: Prefs.serverURL.appendingPathComponent("checkout"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "state", value: challenge.state)]
+        if let url = components?.url { NSWorkspace.shared.open(url) }
+    }
+
+    /// 別のMacで表示されたコードでつなぐ
+    func link(code: String) async throws {
+        let normalized = code.filter { !$0.isWhitespace }.uppercased()
+        let token = try await KoegakiAccountClient(baseURL: Prefs.serverURL).link(code: normalized)
+        completeLogin(token: token)
+    }
+
+    /// 別のMacで使うためのコードを作る
+    func makeLinkCode() async throws -> KoegakiLinkCode {
+        try await accountClient().linkCode()
+    }
+
+    /// 契約の管理ページをブラウザで開く
+    func openPortal() async throws {
+        let url = try await accountClient().portal()
+        NSWorkspace.shared.open(url)
+    }
+
+    /// サーバーに知らせてからトークンを消す。サーバーの呼び出しが失敗しても消す
+    func logout() async {
+        let client = accountClient()
+        try? await client.logout()
+        KeychainStore.set("", for: .deviceToken)
+        loggedIn = false
+        account = nil
+        accountError = nil
     }
 
     init() {
@@ -82,6 +183,10 @@ final class AppState: ObservableObject {
 
         if !Paster.isTrusted {
             Paster.promptForAccessibility()
+        }
+
+        if Prefs.backend == .koegaki, loggedIn {
+            Task { await refreshAccount() }
         }
     }
 
@@ -223,6 +328,10 @@ final class AppState: ObservableObject {
                 try? FileManager.default.removeItem(at: recording.url)
                 lastResult = result
                 try? history.append(result)
+                if Prefs.backend == .koegaki {
+                    // 残り時間を更新する。失敗しても気にしない
+                    Task { await refreshAccount(silent: true) }
+                }
 
                 var outcome = Paster.PasteOutcome.pasted
                 if !result.finalText.isEmpty {
@@ -304,21 +413,40 @@ final class AppState: ObservableObject {
 
     /// 録音中にTLS接続を温めておく(結果は捨てる)
     private func warmConnections() {
-        var urls = [Preconnect.openAI]
-        if Prefs.formattingEnabled { urls.append(Preconnect.anthropic) }
-        Preconnect.warm(urls)
+        switch Prefs.backend {
+        case .koegaki:
+            Preconnect.warm([Prefs.serverURL.appendingPathComponent("health")])
+        case .ownKeys:
+            var urls = [Preconnect.openAI]
+            if Prefs.formattingEnabled { urls.append(Preconnect.anthropic) }
+            Preconnect.warm(urls)
+        }
     }
 
     private func makePipeline() throws -> DictationPipeline {
-        let openAIKey = KeychainStore.get(.openAI) ?? ""
-        guard !openAIKey.isEmpty else { throw VoiceCoreError.missingAPIKey("OpenAI") }
-        let transcriber = OpenAITranscriber(apiKey: openAIKey, model: Prefs.transcribeModel)
-
+        let transcriber: any Transcriber
         var formatter: (any TextFormatter)?
-        if Prefs.formattingEnabled {
-            let anthropicKey = KeychainStore.get(.anthropic) ?? ""
-            guard !anthropicKey.isEmpty else { throw VoiceCoreError.missingAPIKey("Anthropic") }
-            formatter = AnthropicFormatter(apiKey: anthropicKey, model: Prefs.formatModel)
+
+        switch Prefs.backend {
+        case .koegaki:
+            // トークンがなければ録音を残して「ログインしていません」を出す
+            guard let token = KeychainStore.get(.deviceToken), !token.isEmpty else {
+                throw VoiceCoreError.serviceError(code: "unauthorized", resetsAt: nil)
+            }
+            let server = Prefs.serverURL
+            transcriber = KoegakiTranscriber(baseURL: server, token: token)
+            if Prefs.formattingEnabled {
+                formatter = KoegakiFormatter(baseURL: server, token: token)
+            }
+        case .ownKeys:
+            let openAIKey = KeychainStore.get(.openAI) ?? ""
+            guard !openAIKey.isEmpty else { throw VoiceCoreError.missingAPIKey("OpenAI") }
+            transcriber = OpenAITranscriber(apiKey: openAIKey, model: Prefs.transcribeModel)
+            if Prefs.formattingEnabled {
+                let anthropicKey = KeychainStore.get(.anthropic) ?? ""
+                guard !anthropicKey.isEmpty else { throw VoiceCoreError.missingAPIKey("Anthropic") }
+                formatter = AnthropicFormatter(apiKey: anthropicKey, model: Prefs.formatModel)
+            }
         }
         return DictationPipeline(transcriber: transcriber, formatter: formatter, config: config)
     }

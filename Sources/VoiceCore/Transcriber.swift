@@ -27,6 +27,13 @@ public struct OpenAITranscriber: Transcriber {
         max(20, Double(bytes) / estimatedBytesPerSecond * 0.5 + 10)
     }
 
+    /// 用語のヒント文(用語がなければ nil)。Koegakiのサーバー経由でも同じ文面を送る
+    static func hintPrompt(_ hints: [String]) -> String? {
+        let terms = hints.filter { !$0.isEmpty }
+        guard !terms.isEmpty else { return nil }
+        return "この音声には次の用語が出てくることがあります: " + terms.joined(separator: "、")
+    }
+
     public init(
         apiKey: String,
         model: String = "gpt-transcribe",
@@ -55,9 +62,8 @@ public struct OpenAITranscriber: Transcriber {
             form.addField("language", language)
         }
         form.addField("response_format", "json")
-        let terms = hints.filter { !$0.isEmpty }
-        if !terms.isEmpty {
-            form.addField("prompt", "この音声には次の用語が出てくることがあります: " + terms.joined(separator: "、"))
+        if let prompt = Self.hintPrompt(hints) {
+            form.addField("prompt", prompt)
         }
         form.addFile("file", filename: filename, mimeType: mimeType, data: audio)
 

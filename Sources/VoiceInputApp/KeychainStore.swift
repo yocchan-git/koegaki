@@ -6,6 +6,8 @@ enum KeychainStore {
     enum Key: String {
         case openAI = "openai-api-key"
         case anthropic = "anthropic-api-key"
+        /// Koegakiのサーバー用の端末トークン(APIキーと同じ扱い)
+        case deviceToken = "koegaki-device-token"
     }
 
     private static let service = "Koegaki"

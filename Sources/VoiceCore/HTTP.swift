@@ -9,6 +9,8 @@ public enum VoiceCoreError: Error, LocalizedError, Equatable, Sendable {
     case invalidResponse
     /// 清書の出力が max_tokens で途中で切れた
     case formatTruncated
+    /// Koegakiのサーバーが返したエラー(`{"error":"<code>"}`)。resetsAt は月の上限に達したときの再開日時
+    case serviceError(code: String, resetsAt: Date?)
 
     public var errorDescription: String? {
         switch self {
@@ -20,6 +22,40 @@ public enum VoiceCoreError: Error, LocalizedError, Equatable, Sendable {
             return "APIから想定外の応答が返りました"
         case .formatTruncated:
             return "長すぎて清書が途中で切れたため、文字起こしをそのまま入力しました"
+        case .serviceError(let code, let resetsAt):
+            return Self.serviceMessage(code: code, resetsAt: resetsAt)
+        }
+    }
+}
+
+extension VoiceCoreError {
+    private static func serviceMessage(code: String, resetsAt: Date?) -> String {
+        switch code {
+        case "quota_exceeded":
+            var message = "今月の上限(10時間)に達しました。"
+            if let resetsAt {
+                let c = Calendar.current.dateComponents([.month, .day], from: resetsAt)
+                if let month = c.month, let day = c.day {
+                    message += "\(month)月\(day)日に再び使えるようになります"
+                }
+            }
+            return message
+        case "subscription_inactive":
+            return "無料体験または契約が終了しています。設定画面から契約を確認してください"
+        case "unauthorized":
+            return "Koegakiにログインしていません。設定画面から始めてください"
+        case "rate_limited":
+            return "短時間に送りすぎています。少し待ってからもう一度お試しください"
+        case "audio_too_long":
+            return "録音が長すぎます。短く区切ってもう一度お試しください"
+        case "input_too_long":
+            return "文章が長すぎて清書できません。短く区切ってもう一度お試しください"
+        case "invalid_audio":
+            return "音声を読み取れませんでした。もう一度録音してください"
+        case "upstream_error":
+            return "Koegakiのサーバーの先のサービスでエラーが起きました。少し待ってからもう一度お試しください"
+        default:
+            return "Koegakiのサーバーでエラーが起きました(\(code))"
         }
     }
 }

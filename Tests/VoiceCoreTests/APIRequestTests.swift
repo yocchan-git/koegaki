@@ -8,6 +8,7 @@ final class StubURLProtocol: URLProtocol {
     /// 先頭から順に使う応答。空なら responseBody を200で返す
     nonisolated(unsafe) static var steps: [Step] = []
     nonisolated(unsafe) static var requestCount = 0
+    nonisolated(unsafe) static var lastRequest: URLRequest?
 
     enum Step {
         case fail(URLError.Code)
@@ -19,6 +20,7 @@ final class StubURLProtocol: URLProtocol {
         requestCount = 0
         responseBody = Data()
         lastRequestBody = Data()
+        lastRequest = nil
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -27,6 +29,7 @@ final class StubURLProtocol: URLProtocol {
     override func startLoading() {
         Self.lastRequestBody = request.httpBody ?? Self.read(request.httpBodyStream)
         Self.requestCount += 1
+        Self.lastRequest = request
         var status = 200
         var body = Self.responseBody
         if !Self.steps.isEmpty {

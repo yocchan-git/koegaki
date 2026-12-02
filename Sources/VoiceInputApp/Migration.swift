@@ -15,6 +15,15 @@ enum Migration {
         KeychainStore.migrateLegacyService()
         migrateSupportDirectory()
         migrateUserDefaults()
+        migrateBackend()
+    }
+
+    /// 使い方を初めて決める。既にOpenAIのキーを入れている人は、今までどおり自分のキーで使う。
+    /// 決めた値は保存するので、あとでキーを消しても変わらない(初回だけの判定)
+    private static func migrateBackend() {
+        guard UserDefaults.standard.object(forKey: Prefs.Key.backend) == nil else { return }
+        let hasOwnKey = !(KeychainStore.get(.openAI) ?? "").isEmpty
+        Prefs.backend = hasOwnKey ? .ownKeys : .koegaki
     }
 
     /// 新しいフォルダがなく、古いフォルダがあるときだけ、フォルダごと移動する

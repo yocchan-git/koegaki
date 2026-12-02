@@ -8,6 +8,10 @@ enum Prefs {
         static let formatModel = "formatModel"
         static let formattingEnabled = "formattingEnabled"
         static let restoreClipboard = "restoreClipboard"
+        static let backend = "backend"
+        static let serverURLOverride = "serverURLOverride"
+        static let activationState = "activationState"
+        static let activationStateCreatedAt = "activationStateCreatedAt"
 
         static let all = [transcribeModel, formatModel, formattingEnabled, restoreClipboard]
     }
@@ -15,7 +19,63 @@ enum Prefs {
     static let defaultTranscribeModel = "gpt-transcribe"
     static let defaultFormatModel = "claude-haiku-5-5"
 
+    /// 使い方。koegaki: Koegakiのサーバー経由(既定) / ownKeys: 自分のAPIキーで直接
+    enum Backend: String {
+        case koegaki
+        case ownKeys
+    }
+
+    static let defaultBackend = Backend.koegaki
+    /// 仮のURL。公開時に Info.plist の KoegakiServerURL で差し替える
+    static let fallbackServerURL = "https://koegaki.example.workers.dev"
+
     private static var defaults: UserDefaults { .standard }
+
+    static var backend: Backend {
+        get { Backend(rawValue: defaults.string(forKey: Key.backend) ?? "") ?? defaultBackend }
+        set { defaults.set(newValue.rawValue, forKey: Key.backend) }
+    }
+
+    /// サーバーのURL。開発用の serverURLOverride があれば優先する
+    /// (トークンの送り先になるので、overrideは https か、ローカルの http だけ受け付ける)
+    static var serverURL: URL {
+        if let text = nonEmpty(defaults.string(forKey: Key.serverURLOverride)),
+           let url = URL(string: text), isAllowedServerURL(url) {
+            return url
+        }
+        if let text = nonEmpty(Bundle.main.object(forInfoDictionaryKey: "KoegakiServerURL") as? String),
+           let url = URL(string: text), url.scheme != nil {
+            return url
+        }
+        return URL(string: fallbackServerURL)!
+    }
+
+    /// 決済の開始時に作った state(照合待ち)。再起動をまたいで残す。秘密ではないが使い捨て
+    static var pendingActivation: ActivationChallenge? {
+        get {
+            guard let state = defaults.string(forKey: Key.activationState),
+                  let created = defaults.object(forKey: Key.activationStateCreatedAt) as? Double
+            else { return nil }
+            return ActivationChallenge(state: state, createdAt: Date(timeIntervalSince1970: created))
+        }
+        set {
+            if let newValue {
+                defaults.set(newValue.state, forKey: Key.activationState)
+                defaults.set(newValue.createdAt.timeIntervalSince1970, forKey: Key.activationStateCreatedAt)
+            } else {
+                defaults.removeObject(forKey: Key.activationState)
+                defaults.removeObject(forKey: Key.activationStateCreatedAt)
+            }
+        }
+    }
+
+    private static func isAllowedServerURL(_ url: URL) -> Bool {
+        switch url.scheme {
+        case "https": return url.host != nil
+        case "http": return ["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host ?? "")
+        default: return false
+        }
+    }
 
     static var transcribeModel: String {
         nonEmpty(defaults.string(forKey: Key.transcribeModel)) ?? defaultTranscribeModel

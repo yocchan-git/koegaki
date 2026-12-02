@@ -1,8 +1,10 @@
 import AppKit
 import SwiftUI
+import VoiceCore
 
 struct MenuView: View {
     @EnvironmentObject private var state: AppState
+    @AppStorage(Prefs.Key.backend) private var backend = Prefs.defaultBackend.rawValue
 
     var body: some View {
         Text(state.phase.label)
@@ -10,6 +12,16 @@ struct MenuView: View {
             Text("⏱ \(warning)(上限に達すると自動で入力します)")
         }
         Text("右⌘を押している間だけ録音(⌃⌥Spaceでも可)")
+        if let notice = state.notice {
+            Text(notice)
+        }
+        if backend == Prefs.Backend.koegaki.rawValue {
+            if !state.loggedIn {
+                Text("設定画面からKoegakiを始めてください")
+            } else if let account = state.account {
+                Text(account.remainingText)
+            }
+        }
         if case .error = state.phase {
             Button("エラー表示を消す") { state.clearError() }
         }
