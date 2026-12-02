@@ -9,7 +9,12 @@ struct VoiceInputApp: App {
             MenuView()
                 .environmentObject(state)
         } label: {
-            Image(systemName: state.phase.symbolName)
+            HStack(spacing: 4) {
+                Image(systemName: state.phase.symbolName)
+                if let warning = state.recordingWarning {
+                    Text(warning)
+                }
+            }
         }
 
         Settings {

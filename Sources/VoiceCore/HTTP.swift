@@ -7,6 +7,8 @@ public enum VoiceCoreError: Error, LocalizedError, Equatable, Sendable {
     case missingAPIKey(String)
     case http(status: Int, body: String)
     case invalidResponse
+    /// 清書の出力が max_tokens で途中で切れた
+    case formatTruncated
 
     public var errorDescription: String? {
         switch self {
@@ -16,12 +18,43 @@ public enum VoiceCoreError: Error, LocalizedError, Equatable, Sendable {
             return "APIエラー(HTTP \(status)): \(body)"
         case .invalidResponse:
             return "APIから想定外の応答が返りました"
+        case .formatTruncated:
+            return "長すぎて清書が途中で切れたため、文字起こしをそのまま入力しました"
         }
     }
 }
 
 enum HTTP {
-    static func send(_ request: URLRequest, session: URLSession) async throws -> Data {
+    /// 再送する価値のある通信エラー(接続まわりの一時的な失敗)
+    static func isRetryable(_ error: Error) -> Bool {
+        guard let urlError = error as? URLError else { return false }
+        switch urlError.code {
+        case .timedOut, .networkConnectionLost, .notConnectedToInternet,
+             .cannotConnectToHost, .secureConnectionFailed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// - Parameter retrySession: 指定すると、接続まわりの失敗のとき1回だけ、このセッションで送り直す。
+    ///   切れた接続を使い回さないよう、新しいセッションを返すこと。HTTPステータスエラーは送り直さない
+    static func send(
+        _ request: URLRequest,
+        session: URLSession,
+        retrySession: (@Sendable () -> URLSession)? = nil
+    ) async throws -> Data {
+        do {
+            return try await perform(request, session: session)
+        } catch {
+            guard let retrySession, isRetryable(error) else { throw error }
+            let fresh = retrySession()
+            defer { fresh.finishTasksAndInvalidate() }
+            return try await perform(request, session: fresh)
+        }
+    }
+
+    private static func perform(_ request: URLRequest, session: URLSession) async throws -> Data {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw VoiceCoreError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
@@ -30,6 +63,22 @@ enum HTTP {
         }
         return data
     }
+}
+
+/// 録音開始時にAPIホストへTLS接続を張っておく。結果は捨て、失敗は無視する(キーは送らない)
+public enum Preconnect {
+    public static func warm(_ urls: [URL], session: URLSession = .shared) {
+        for url in urls {
+            var request = URLRequest(url: url)
+            request.httpMethod = "HEAD"
+            request.timeoutInterval = 5
+            let task = session.dataTask(with: request) { _, _, _ in }
+            task.resume()
+        }
+    }
+
+    public static let openAI = URL(string: "https://api.openai.com/v1/models")!
+    public static let anthropic = URL(string: "https://api.anthropic.com/v1/models")!
 }
 
 struct MultipartForm {

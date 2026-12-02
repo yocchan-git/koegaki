@@ -39,6 +39,16 @@ final class AppState: ObservableObject {
     @Published private(set) var config: VoiceConfig
     @Published private(set) var configError: String?
     @Published private(set) var accessibilityTrusted = Paster.isTrusted
+    /// 録音の上限が近いときの案内(例: 「残り30秒」)
+    @Published private(set) var recordingWarning: String?
+    /// 直前に失敗した録音(最新の1件だけ)。文字起こしまで成功したら消す
+    @Published private(set) var failedRecording: FailedRecording?
+
+    struct FailedRecording {
+        let url: URL
+        let duration: TimeInterval
+        let context: AppContext
+    }
 
     private let recorder = AudioRecorder()
     private let hotkey = HotkeyManager()
@@ -48,6 +58,9 @@ final class AppState: ObservableObject {
     private var pressStartedAt: Date?
     /// 右⌘の長押しで録音を始めたか(⌃⌥Spaceでの録音と区別する)
     private var recordingByRightCommand = false
+    /// 上限の予告と自動停止のタイマー(メインアクターのTask)
+    private var limitWarningTask: Task<Void, Never>?
+    private var limitStopTask: Task<Void, Never>?
 
     init() {
         let loaded = ConfigStore.loadOrCreate()
@@ -121,6 +134,7 @@ final class AppState: ObservableObject {
     func cancelRecording() {
         guard recordingByRightCommand, phase == .recording else { return }
         recordingByRightCommand = false
+        cancelLimitTimers()
         if let recording = recorder.stop() {
             try? FileManager.default.removeItem(at: recording.url)
         }
@@ -150,6 +164,8 @@ final class AppState: ObservableObject {
             try recorder.start()
             phase = .recording
             Sounds.start()
+            startLimitTimers()
+            warmConnections()
         } catch {
             phase = .error("録音を開始できませんでした: \(error.localizedDescription)")
         }
@@ -157,6 +173,7 @@ final class AppState: ObservableObject {
 
     private func stopAndProcess() {
         recordingByRightCommand = false
+        cancelLimitTimers()
         guard let recording = recorder.stop() else {
             phase = .idle
             return
@@ -170,21 +187,24 @@ final class AppState: ObservableObject {
         }
         Sounds.stop()
 
+        process(FailedRecording(url: recording.url, duration: recording.duration, context: targetContext))
+    }
+
+    /// 録音ファイルを 文字起こし → 清書 → 貼り付け する。成功したときだけ録音を消し、失敗したら「直前の失敗した録音」として残す
+    private func process(_ recording: FailedRecording) {
         let pipeline: DictationPipeline
         do {
             pipeline = try makePipeline()
         } catch {
-            try? FileManager.default.removeItem(at: recording.url)
+            keepAsFailed(recording)
             phase = .error(error.localizedDescription)
             return
         }
 
         phase = .processing
-        let context = targetContext
         let restoreClipboard = Prefs.restoreClipboard
 
         Task {
-            defer { try? FileManager.default.removeItem(at: recording.url) }
             do {
                 let audio = try Data(contentsOf: recording.url)
                 let result = try await pipeline.run(
@@ -192,8 +212,11 @@ final class AppState: ObservableObject {
                     filename: "speech.m4a",
                     mimeType: "audio/mp4",
                     audioSeconds: recording.duration,
-                    context: context
+                    context: recording.context
                 )
+                // 文字起こしまで成功した
+                discardFailedRecording(ifURL: recording.url)
+                try? FileManager.default.removeItem(at: recording.url)
                 lastResult = result
                 try? history.append(result)
 
@@ -204,7 +227,11 @@ final class AppState: ObservableObject {
 
                 var messages: [String] = []
                 if let formatError = result.formatError {
-                    messages.append("整形に失敗したため文字起こしをそのまま入力しました(\(formatError))")
+                    if formatError == VoiceCoreError.formatTruncated.errorDescription {
+                        messages.append(formatError)
+                    } else {
+                        messages.append("整形に失敗したため文字起こしをそのまま入力しました(\(formatError))")
+                    }
                 }
                 if outcome == .leftOnClipboard {
                     refreshPermissions()
@@ -212,9 +239,70 @@ final class AppState: ObservableObject {
                 }
                 phase = messages.isEmpty ? .idle : .error(messages.joined(separator: " / "))
             } catch {
+                keepAsFailed(recording)
                 phase = .error(error.localizedDescription)
             }
         }
+    }
+
+    /// 失敗した録音を最新の1件だけ残す(古いものは消す)
+    private func keepAsFailed(_ recording: FailedRecording) {
+        if let old = failedRecording, old.url != recording.url {
+            try? FileManager.default.removeItem(at: old.url)
+        }
+        failedRecording = recording
+    }
+
+    private func discardFailedRecording(ifURL url: URL) {
+        if failedRecording?.url == url { failedRecording = nil }
+    }
+
+    /// メニューの「直前の録音を送り直す」。録音開始時の入力先(前面アプリ・文体)のまま処理をやり直す
+    func retryFailedRecording() {
+        guard let failed = failedRecording else { return }
+        switch phase {
+        case .idle, .error:
+            process(failed)
+        case .recording, .processing:
+            NSSound.beep()
+        }
+    }
+
+    // MARK: - 録音時間の上限
+
+    private func startLimitTimers() {
+        cancelLimitTimers()
+        let max = AudioRecorder.maxDuration
+        let warnAt = max - AudioRecorder.warningLeadTime
+        limitWarningTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(warnAt * 1_000_000_000))
+            guard !Task.isCancelled, let self, self.phase == .recording else { return }
+            self.recordingWarning = "残り\(Int(AudioRecorder.warningLeadTime))秒"
+            NSSound.beep()
+        }
+        limitStopTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max * 1_000_000_000))
+            guard !Task.isCancelled, let self, self.phase == .recording else { return }
+            // 右⌘を離したときと同じ流れ
+            self.stopAndProcess()
+        }
+    }
+
+    private func cancelLimitTimers() {
+        limitWarningTask?.cancel()
+        limitStopTask?.cancel()
+        limitWarningTask = nil
+        limitStopTask = nil
+        recordingWarning = nil
+    }
+
+    // MARK: - 事前接続
+
+    /// 録音中にTLS接続を温めておく(結果は捨てる)
+    private func warmConnections() {
+        var urls = [Preconnect.openAI]
+        if Prefs.formattingEnabled { urls.append(Preconnect.anthropic) }
+        Preconnect.warm(urls)
     }
 
     private func makePipeline() throws -> DictationPipeline {

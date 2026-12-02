@@ -16,19 +16,31 @@ public struct OpenAITranscriber: Transcriber {
     public var language: String
     public var endpoint: URL
     public var session: URLSession
+    /// 再送時だけ使う新しいセッションの作り方(テストで差し替える)
+    public var retrySessionFactory: @Sendable () -> URLSession
+
+    /// 音声データの大きさから秒数を概算するときの、1秒あたりのバイト数(16kHzモノラルAAC。少なめに見積もる)
+    static let estimatedBytesPerSecond = 4_000.0
+
+    /// 待ち時間(秒)。max(20, 音声の秒数×0.5 + 10)
+    static func timeout(forAudioBytes bytes: Int) -> TimeInterval {
+        max(20, Double(bytes) / estimatedBytesPerSecond * 0.5 + 10)
+    }
 
     public init(
         apiKey: String,
         model: String = "gpt-transcribe",
         language: String = "ja",
         endpoint: URL = URL(string: "https://api.openai.com/v1/audio/transcriptions")!,
-        session: URLSession = .shared
+        session: URLSession = .shared,
+        retrySessionFactory: @escaping @Sendable () -> URLSession = { URLSession(configuration: .ephemeral) }
     ) {
         self.apiKey = apiKey
         self.model = model
         self.language = language
         self.endpoint = endpoint
         self.session = session
+        self.retrySessionFactory = retrySessionFactory
     }
 
     public func transcribe(audio: Data, filename: String, mimeType: String, hints: [String]) async throws -> String {
@@ -51,12 +63,12 @@ public struct OpenAITranscriber: Transcriber {
 
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 60
+        request.timeoutInterval = Self.timeout(forAudioBytes: audio.count)
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue(form.contentType, forHTTPHeaderField: "Content-Type")
         request.httpBody = form.finalized()
 
-        let data = try await HTTP.send(request, session: session)
+        let data = try await HTTP.send(request, session: session, retrySession: retrySessionFactory)
         struct Response: Decodable { let text: String }
         guard let decoded = try? JSONDecoder().decode(Response.self, from: data) else {
             throw VoiceCoreError.invalidResponse

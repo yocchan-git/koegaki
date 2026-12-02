@@ -6,9 +6,18 @@ struct MenuView: View {
 
     var body: some View {
         Text(state.phase.label)
+        if let warning = state.recordingWarning {
+            Text("⏱ \(warning)(上限に達すると自動で入力します)")
+        }
         Text("右⌘を押している間だけ録音(⌃⌥Spaceでも可)")
         if case .error = state.phase {
             Button("エラー表示を消す") { state.clearError() }
+        }
+
+        if state.failedRecording != nil {
+            Divider()
+            Button("直前の録音を送り直す") { state.retryFailedRecording() }
+                .disabled(state.phase == .processing || state.phase == .recording)
         }
 
         if let result = state.lastResult {

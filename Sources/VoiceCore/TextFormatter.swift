@@ -19,7 +19,7 @@ public struct AnthropicFormatter: TextFormatter {
     public init(
         apiKey: String,
         model: String = "claude-haiku-5-5",
-        maxTokens: Int = 2048,
+        maxTokens: Int = 8192,
         endpoint: URL = URL(string: "https://api.anthropic.com/v1/messages")!,
         session: URLSession = .shared
     ) {
@@ -60,10 +60,12 @@ public struct AnthropicFormatter: TextFormatter {
         struct Response: Decodable {
             struct Block: Decodable { let type: String; let text: String? }
             let content: [Block]
+            let stop_reason: String?
         }
         guard let decoded = try? JSONDecoder().decode(Response.self, from: data) else {
             throw VoiceCoreError.invalidResponse
         }
+        if decoded.stop_reason == "max_tokens" { throw VoiceCoreError.formatTruncated }
         let text = decoded.content.compactMap { $0.type == "text" ? $0.text : nil }.joined()
         return OutputSanitizer.clean(text)
     }

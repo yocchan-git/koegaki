@@ -13,8 +13,10 @@ final class AudioRecorder {
         var errorDescription: String? { "マイクの録音を開始できませんでした" }
     }
 
-    /// 1回の録音の上限(秒)
+    /// 1回の録音の上限(秒)。この時間に達したら AppState が通常の停止処理を呼ぶ
     static let maxDuration: TimeInterval = 300
+    /// 上限の何秒前に知らせるか
+    static let warningLeadTime: TimeInterval = 30
 
     private var recorder: AVAudioRecorder?
     private var startedAt: Date?
@@ -38,7 +40,8 @@ final class AudioRecorder {
             AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue,
         ]
         let recorder = try AVAudioRecorder(url: url, settings: settings)
-        guard recorder.record(forDuration: Self.maxDuration) else { throw RecorderError.failedToStart }
+        // 実際の停止は AppState のタイマーが行う。ここは保険(AppState が止め損ねても無限に録らない)
+        guard recorder.record(forDuration: Self.maxDuration + 10) else { throw RecorderError.failedToStart }
         self.recorder = recorder
         startedAt = Date()
     }

@@ -19,8 +19,21 @@ cd "$(dirname "$0")/.."
 CONFIG="${1:-release}"
 APP="build/VoiceInput.app"
 
-swift build -c "$CONFIG" --product VoiceInputApp
-BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+# Universal binary(arm64 + x86_64)。--arch の複数指定が使えなければ、アーキテクチャごとにビルドして lipo で結合する
+BIN_DIR=""
+if swift build -c "$CONFIG" --product VoiceInputApp --arch arm64 --arch x86_64; then
+  BIN_DIR="$(swift build -c "$CONFIG" --arch arm64 --arch x86_64 --show-bin-path)"
+fi
+if [ -z "$BIN_DIR" ] || [ ! -f "$BIN_DIR/VoiceInputApp" ]; then
+  echo "複数アーキテクチャの一括ビルドに失敗したため、個別にビルドして lipo で結合します"
+  mkdir -p build/universal
+  for ARCH in arm64 x86_64; do
+    swift build -c "$CONFIG" --product VoiceInputApp --arch "$ARCH"
+    cp "$(swift build -c "$CONFIG" --arch "$ARCH" --show-bin-path)/VoiceInputApp" "build/universal/VoiceInputApp-$ARCH"
+  done
+  lipo -create -output build/universal/VoiceInputApp build/universal/VoiceInputApp-arm64 build/universal/VoiceInputApp-x86_64
+  BIN_DIR="build/universal"
+fi
 
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/VoiceInputApp" "$APP/Contents/MacOS/VoiceInput"
@@ -35,6 +48,8 @@ if [ -z "${SIGN_IDENTITY:-}" ]; then
     SIGN_IDENTITY="-"
   fi
 fi
+
+echo "アーキテクチャ: $(lipo -archs "$APP/Contents/MacOS/VoiceInput")"
 
 codesign --force --sign "$SIGN_IDENTITY" "$APP"
 
