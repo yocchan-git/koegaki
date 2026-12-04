@@ -3,8 +3,18 @@ import AVFoundation
 import SwiftUI
 import VoiceCore
 
+@MainActor
 enum OnboardingWindow {
     static let id = "onboarding"
+
+    /// アプリ自身が開いたかどうか。SwiftUI が起動時に自動で開いたり、前回の状態から復元したりした場合と区別する
+    private(set) static var isRequested = false
+
+    static func open(with openWindow: OpenWindowAction) {
+        isRequested = true
+        openWindow(id: id)
+        NSApp.activate(ignoringOtherApps: true)
+    }
 
     static func close() {
         let window = NSApp.windows.first { $0.identifier?.rawValue.contains(id) == true } ?? NSApp.keyWindow
@@ -39,6 +49,11 @@ struct OnboardingView: View {
         .padding(24)
         .frame(width: 500, height: 420, alignment: .topLeading)
         .onAppear {
+            // 初期設定が済んでいるのに、頼んでいないのに開いた(起動時の自動表示・復元)場合は閉じる
+            if Prefs.onboardingCompleted && !OnboardingWindow.isRequested {
+                DispatchQueue.main.async { OnboardingWindow.close() }
+                return
+            }
             // メニューバー常駐アプリなので、前面に出す。開くたびに最初から始める
             step = 1
             NSApp.activate(ignoringOtherApps: true)

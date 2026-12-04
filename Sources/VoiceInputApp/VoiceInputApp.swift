@@ -47,8 +47,7 @@ private struct MenuBarLabel: View {
         // メニューバーのラベルは起動時に表示されるので、ここで初回のオンボーディングを開く
         .task {
             guard !Prefs.onboardingCompleted else { return }
-            openWindow(id: OnboardingWindow.id)
-            NSApp.activate(ignoringOtherApps: true)
+            OnboardingWindow.open(with: openWindow)
         }
     }
 }

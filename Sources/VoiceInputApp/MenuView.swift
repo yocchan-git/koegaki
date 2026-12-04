@@ -58,8 +58,7 @@ struct MenuView: View {
         Button("アップデートを確認…") { updater.checkForUpdates() }
             .disabled(!updater.isConfigured)
         Button("初期設定をやり直す…") {
-            openWindow(id: OnboardingWindow.id)
-            NSApp.activate(ignoringOtherApps: true)
+            OnboardingWindow.open(with: openWindow)
         }
 
         Divider()
