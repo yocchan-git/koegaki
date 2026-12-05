@@ -106,7 +106,7 @@ final class KoegakiTests: XCTestCase {
 
     func testQuotaExceededCarriesResetDate() async throws {
         StubURLProtocol.reset()
-        StubURLProtocol.steps = [.status(429, Data(#"{"error":"quota_exceeded","resets_at":"2026-12-15T00:00:00Z"}"#.utf8))]
+        StubURLProtocol.steps = [.status(429, Data(#"{"error":"quota_exceeded","resets_at":"2026-12-06T15:00:00Z"}"#.utf8))]
         do {
             _ = try await transcribe(transcriber())
             XCTFail("429はエラーになるはず")
@@ -115,11 +115,11 @@ final class KoegakiTests: XCTestCase {
                 return XCTFail("想定外のエラー: \(error)")
             }
             XCTAssertEqual(code, "quota_exceeded")
-            XCTAssertEqual(resetsAt, ISO8601DateFormatter().date(from: "2026-12-15T00:00:00Z"))
-            let c = Calendar.current.dateComponents([.month, .day], from: try XCTUnwrap(resetsAt))
+            XCTAssertEqual(resetsAt, ISO8601DateFormatter().date(from: "2026-12-06T15:00:00Z"))
+            let reset = try XCTUnwrap(KoegakiAccount.resetDateText(for: try XCTUnwrap(resetsAt)))
             XCTAssertEqual(
                 error.localizedDescription,
-                "今月の上限(10時間)に達しました。\(c.month!)月\(c.day!)日に再び使えるようになります"
+                "今週の上限(2.5時間)に達しました。\(reset)に再び使えるようになります"
             )
         }
     }
@@ -133,7 +133,7 @@ final class KoegakiTests: XCTestCase {
             XCTFail("429はエラーになるはず")
         } catch {
             XCTAssertEqual(error as? VoiceCoreError, .serviceError(code: "format_quota_exceeded", resetsAt: nil))
-            XCTAssertEqual(error.localizedDescription, "今月の清書の回数が上限に達したため、文字起こしをそのまま入力しました")
+            XCTAssertEqual(error.localizedDescription, "今週の清書の回数が上限に達したため、文字起こしをそのまま入力しました")
         }
     }
 
@@ -175,7 +175,7 @@ final class KoegakiTests: XCTestCase {
         let bodies: [(Int, String)] = [
             (401, #"{"error":"unauthorized"}"#),
             (402, #"{"error":"subscription_inactive"}"#),
-            (429, #"{"error":"quota_exceeded","resets_at":"2026-12-15T00:00:00Z"}"#),
+            (429, #"{"error":"quota_exceeded","resets_at":"2026-12-06T15:00:00Z"}"#),
             (429, #"{"error":"rate_limited"}"#),
             (429, #"{"error":"format_quota_exceeded"}"#),
             (413, #"{"error":"audio_too_long"}"#),
@@ -207,17 +207,27 @@ final class KoegakiTests: XCTestCase {
         }
     }
 
+    func testWeeklyResetTextIsMondayMidnightInGivenTimeZone() throws {
+        var jst = Calendar(identifier: .gregorian)
+        jst.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-06T15:00:00Z"))
+        XCTAssertEqual(KoegakiAccount.resetDateText(for: date, calendar: jst), "12月7日(月) 0:00")
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        XCTAssertEqual(KoegakiAccount.resetDateText(for: date, calendar: utc), "12月6日(日) 15:00")
+    }
+
     func testAccountMeDecodesAndFormats() async throws {
         StubURLProtocol.reset()
-        StubURLProtocol.responseBody = Data(#"{"email":"a@example.com","status":"trialing","used_seconds":6480,"limit_seconds":36000,"resets_at":"2026-12-15T00:00:00.000Z"}"#.utf8)
+        StubURLProtocol.responseBody = Data(#"{"email":"a@example.com","status":"trialing","used_seconds":6480,"limit_seconds":9000,"resets_at":"2026-12-06T15:00:00.000Z"}"#.utf8)
         let client = KoegakiAccountClient(baseURL: base, token: secretToken, session: StubURLProtocol.session())
         let account = try await client.me()
         XCTAssertEqual(account.email, "a@example.com")
         XCTAssertEqual(account.status, .trialing)
         XCTAssertEqual(account.status.label, "無料体験中")
         XCTAssertNotNil(account.resetsAt)
-        // 36000-6480 = 29520秒 = 8時間12分
-        XCTAssertEqual(account.remainingText, "残り 8時間12分 / 10時間")
+        // 9000-6480 = 2520秒 = 42分
+        XCTAssertEqual(account.remainingText, "残り 42分 / 2時間30分")
         let request = try XCTUnwrap(StubURLProtocol.lastRequest)
         XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertEqual(request.url?.path, "/v1/me")
@@ -226,7 +236,7 @@ final class KoegakiTests: XCTestCase {
 
     func testAccountMeToleratesNullsAndUnknownStatus() async throws {
         StubURLProtocol.reset()
-        StubURLProtocol.responseBody = Data(#"{"email":null,"status":"weird","used_seconds":0,"limit_seconds":36000,"resets_at":null}"#.utf8)
+        StubURLProtocol.responseBody = Data(#"{"email":null,"status":"weird","used_seconds":0,"limit_seconds":9000,"resets_at":null}"#.utf8)
         let client = KoegakiAccountClient(baseURL: base, token: secretToken, session: StubURLProtocol.session())
         let account = try await client.me()
         XCTAssertNil(account.email)
@@ -282,6 +292,7 @@ final class KoegakiTests: XCTestCase {
 
     func testDurationText() {
         XCTAssertEqual(KoegakiAccount.durationText(36000), "10時間")
+        XCTAssertEqual(KoegakiAccount.durationText(9000), "2時間30分")
         XCTAssertEqual(KoegakiAccount.durationText(29520), "8時間12分")
         XCTAssertEqual(KoegakiAccount.durationText(2700), "45分")
         XCTAssertEqual(KoegakiAccount.durationText(-5), "0分")

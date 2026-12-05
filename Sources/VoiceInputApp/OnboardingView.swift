@@ -278,7 +278,7 @@ private struct BackendStep: View {
     @ViewBuilder
     private var chooser: some View {
         Picker("", selection: $choice) {
-            Text("7日間無料で始める(月980円、月10時間まで)").tag(Choice.trial)
+            Text("7日間無料で始める(月980円、週2.5時間まで)").tag(Choice.trial)
             Text("自分のAPIキーを使う(無料・オープンソース版)").tag(Choice.ownKeys)
             Text("別のMacで使っている").tag(Choice.link)
         }

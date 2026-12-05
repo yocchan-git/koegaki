@@ -190,12 +190,12 @@ public struct KoegakiAccount: Decodable, Equatable, Sendable {
 
     public var remainingSeconds: Int { max(0, limitSeconds - usedSeconds) }
 
-    /// 例: 「残り 8時間12分 / 10時間」
+    /// 例: 「残り 2時間10分 / 2時間30分」
     public var remainingText: String {
         "残り \(Self.durationText(remainingSeconds)) / \(Self.durationText(limitSeconds))"
     }
 
-    /// 例: 「8時間12分」「10時間」「45分」
+    /// 例: 「2時間10分」「2時間30分」「45分」
     public static func durationText(_ seconds: Int) -> String {
         let minutes = max(0, seconds) / 60
         let h = minutes / 60, m = minutes % 60
@@ -204,12 +204,19 @@ public struct KoegakiAccount: Decodable, Equatable, Sendable {
         return "\(m)分"
     }
 
-    /// 例: 「12月1日」
+    /// 例: 「12月7日(月) 0:00」。毎週月曜0時(日本時間)のリセットを、指定したカレンダーのタイムゾーンで表す
     public var resetDateText: String? {
         guard let resetsAt else { return nil }
-        let c = Calendar.current.dateComponents([.month, .day], from: resetsAt)
-        guard let month = c.month, let day = c.day else { return nil }
-        return "\(month)月\(day)日"
+        return Self.resetDateText(for: resetsAt)
+    }
+
+    public static func resetDateText(for date: Date, calendar: Calendar = .current) -> String? {
+        let c = calendar.dateComponents([.month, .day, .weekday, .hour, .minute], from: date)
+        guard let month = c.month, let day = c.day, let weekday = c.weekday,
+              let hour = c.hour, let minute = c.minute else { return nil }
+        let names = ["日", "月", "火", "水", "木", "金", "土"]
+        let minuteText = minute < 10 ? "0\(minute)" : "\(minute)"
+        return "\(month)月\(day)日(\(names[(weekday - 1) % 7])) \(hour):\(minuteText)"
     }
 }
 

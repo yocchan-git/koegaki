@@ -9,7 +9,7 @@ public enum VoiceCoreError: Error, LocalizedError, Equatable, Sendable {
     case invalidResponse
     /// 清書の出力が max_tokens で途中で切れた
     case formatTruncated
-    /// Koegakiのサーバーが返したエラー(`{"error":"<code>"}`)。resetsAt は月の上限に達したときの再開日時
+    /// Koegakiのサーバーが返したエラー(`{"error":"<code>"}`)。resetsAt は週の上限に達したときの再開日時
     case serviceError(code: String, resetsAt: Date?)
 
     public var errorDescription: String? {
@@ -32,17 +32,14 @@ extension VoiceCoreError {
     private static func serviceMessage(code: String, resetsAt: Date?) -> String {
         switch code {
         case "quota_exceeded":
-            var message = "今月の上限(10時間)に達しました。"
-            if let resetsAt {
-                let c = Calendar.current.dateComponents([.month, .day], from: resetsAt)
-                if let month = c.month, let day = c.day {
-                    message += "\(month)月\(day)日に再び使えるようになります"
-                }
+            var message = "今週の上限(2.5時間)に達しました。"
+            if let resetsAt, let text = KoegakiAccount.resetDateText(for: resetsAt) {
+                message += "\(text)に再び使えるようになります"
             }
             return message
         case "format_quota_exceeded":
             // 清書だけの失敗。文字起こしはそのまま入力される
-            return "今月の清書の回数が上限に達したため、文字起こしをそのまま入力しました"
+            return "今週の清書の回数が上限に達したため、文字起こしをそのまま入力しました"
         case "subscription_inactive":
             return "無料体験または契約が終了しています。設定画面から契約を確認してください"
         case "unauthorized":

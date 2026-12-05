@@ -32,7 +32,7 @@ struct SettingsView: View {
                 .labelsHidden()
                 Text(backend == Prefs.Backend.ownKeys.rawValue
                      ? "OpenAI・Anthropicのキーを入れて、無料で直接使います。"
-                     : "APIキーは不要です。月980円(税込)、7日間無料、月10時間まで。")
+                     : "APIキーは不要です。月980円(税込)、7日間無料、週2.5時間まで。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -129,9 +129,9 @@ struct SettingsView: View {
             if let account = state.account {
                 LabeledContent("メール", value: account.email ?? "-")
                 LabeledContent("状態", value: account.status.label)
-                LabeledContent("今月の残り時間", value: account.remainingText)
+                LabeledContent("今週の残り時間", value: account.remainingText)
                 if let reset = account.resetDateText {
-                    LabeledContent("リセット日", value: reset)
+                    LabeledContent("リセット", value: reset)
                 }
             } else if let error = state.accountError {
                 Text(error).foregroundStyle(.secondary)
