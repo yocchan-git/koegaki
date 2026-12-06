@@ -47,6 +47,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN_DIR/VoiceInputApp" "$APP/Contents/MacOS/Koegaki"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # Info.plist への値の埋め込み(署名の前)
 PLIST="$APP/Contents/Info.plist"
