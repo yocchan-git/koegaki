@@ -6,7 +6,7 @@
 # 環境変数:
 #   KOEGAKI_SERVER_URL  必須。Koegakiのサーバー(課金用)のURL。ビルドした Info.plist の KoegakiServerURL に埋め込む
 #   GITHUB_OWNER        必須。GitHub のユーザー名または組織名(https://github.com/$GITHUB_OWNER/koegaki)
-#   SITE_DIR            任意。LP のリポジトリ。既定は ../koegaki-site(appcast.xml をここにコピーする)
+#   SITE_DIR            任意。LP のリポジトリ。既定は ../koegaki-site(public/appcast.xml をここにコピーする)
 #   BUILD_NUMBER        任意。CFBundleVersion。既定は日時(YYYYMMDDHHMM)。Sparkle は大きいほど新しいと判断する
 #
 # 前提:
@@ -87,20 +87,20 @@ ln -s /Applications "$STAGE/Applications"
 hdiutil create -volname "Koegaki" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
 
 # 5. appcast.xml(これまでの項目を引き継ぐため、LP の appcast.xml に項目があれば dist/ に置いてから更新する)
-if [ -f "$SITE_DIR/appcast.xml" ] && grep -q "<item>" "$SITE_DIR/appcast.xml"; then
-  cp "$SITE_DIR/appcast.xml" dist/appcast.xml
+if [ -f "$SITE_DIR/public/appcast.xml" ] && grep -q "<item>" "$SITE_DIR/public/appcast.xml"; then
+  cp "$SITE_DIR/public/appcast.xml" dist/appcast.xml
 fi
 DOWNLOAD_PREFIX="https://github.com/$GITHUB_OWNER/koegaki/releases/download/v$VERSION/"
 "$SPARKLE_BIN/generate_appcast" --download-url-prefix "$DOWNLOAD_PREFIX" dist
 [ -f dist/appcast.xml ] || die "dist/appcast.xml ができませんでした"
-cp dist/appcast.xml "$SITE_DIR/appcast.xml"
+cp dist/appcast.xml "$SITE_DIR/public/appcast.xml"
 
 # 6. 人間がやること(ここでは実行しない)
 cat <<DONE
 
 作成しました:
   $DMG
-  $SITE_DIR/appcast.xml(更新済み)
+  $SITE_DIR/public/appcast.xml(更新済み)
 
 次は人間が行います。
 
@@ -109,7 +109,7 @@ cat <<DONE
    (appcast の URL: ${DOWNLOAD_PREFIX}Koegaki-$VERSION.dmg と一致します)
 
 2. LP(appcast.xml を含むサイト)をデプロイする
-     cd "$SITE_DIR" && npx wrangler pages deploy . --project-name koegaki
+     cd "$SITE_DIR" && npx wrangler pages deploy --branch main
 
 3. 公開後、古いバージョンのアプリで「アップデートを確認…」を押し、更新できることを確認する
 DONE

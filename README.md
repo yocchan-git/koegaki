@@ -115,7 +115,7 @@ open build/Koegaki.app
 KOEGAKI_SERVER_URL=https://<サーバーのURL> GITHUB_OWNER=<OWNER> ./scripts/release.sh 0.2.0
 ```
 
-`release.sh` は、署名と鍵の確認 → バージョン・公開鍵・サーバーURLを埋め込んだビルドと署名 → `dist/Koegaki-<version>.dmg` の作成 → `generate_appcast` で appcast.xml の作成(`$SITE_DIR`、既定は `../koegaki-site` にコピー)までを行い、最後に人間がやること(`gh release create` で DMG をアップロード、LP のデプロイ)をコマンド付きで表示します。公開はしません。ビルド番号は `BUILD_NUMBER` で指定できます(既定は日時)。
+`release.sh` は、署名と鍵の確認 → バージョン・公開鍵・サーバーURLを埋め込んだビルドと署名 → `dist/Koegaki-<version>.dmg` の作成 → `generate_appcast` で appcast.xml の作成と、LP への配置(`$SITE_DIR/public/appcast.xml`。`$SITE_DIR` の既定は `../koegaki-site`)までを行い、最後に人間がやること(`gh release create` で DMG をアップロード、LP のデプロイ)をコマンド付きで表示します。公開はしません。ビルド番号は `BUILD_NUMBER` で指定できます(既定は日時)。
 
 ## 開発
 
