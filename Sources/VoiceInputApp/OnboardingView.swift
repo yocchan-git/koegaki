@@ -12,6 +12,8 @@ enum OnboardingWindow {
 
     static func open(with openWindow: OpenWindowAction) {
         isRequested = true
+        // 単一Windowのビューは閉じても生き残り、前回のステップが残る。世代を進めて作り直させる
+        OnboardingSession.shared.generation += 1
         openWindow(id: id)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -19,6 +21,24 @@ enum OnboardingWindow {
     static func close() {
         let window = NSApp.windows.first { $0.identifier?.rawValue.contains(id) == true } ?? NSApp.keyWindow
         window?.close()
+    }
+}
+
+/// オンボーディングを開くたびに最初から始めるための世代管理。
+/// `generation` が変わると `OnboardingContainer` が `OnboardingView` を作り直し、@State がすべて初期化される
+@MainActor
+final class OnboardingSession: ObservableObject {
+    static let shared = OnboardingSession()
+    @Published var generation = 0
+}
+
+/// Window のシーンに置く入れ物。世代を `id` にして、開き直すたびに新しいビューにする
+struct OnboardingContainer: View {
+    @ObservedObject private var session = OnboardingSession.shared
+
+    var body: some View {
+        OnboardingView()
+            .id(session.generation)
     }
 }
 
@@ -54,8 +74,7 @@ struct OnboardingView: View {
                 DispatchQueue.main.async { OnboardingWindow.close() }
                 return
             }
-            // メニューバー常駐アプリなので、前面に出す。開くたびに最初から始める
-            step = 1
+            // メニューバー常駐アプリなので、前面に出す(最初から始めるのは OnboardingContainer が作り直すことで保証する)
             NSApp.activate(ignoringOtherApps: true)
         }
     }

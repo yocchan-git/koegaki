@@ -21,7 +21,7 @@ struct VoiceInputApp: App {
         }
 
         Window("Koegakiの初期設定", id: OnboardingWindow.id) {
-            OnboardingView()
+            OnboardingContainer()
                 .environmentObject(state)
         }
         .windowResizability(.contentSize)
