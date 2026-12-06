@@ -85,6 +85,10 @@ rm -f "$DMG"
 cp -R "$APP" "$STAGE/Koegaki.app"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -volname "Koegaki" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+# LP から常に最新版を直接ダウンロードできるよう、版番号なしの名前の複製も作る
+# (releases/latest/download/Koegaki.dmg。appcast の対象と重ならないよう dist/ の外に置く)
+LATEST_DMG="build/Koegaki.dmg"
+cp "$DMG" "$LATEST_DMG"
 
 # 5. appcast.xml(これまでの項目を引き継ぐため、LP の appcast.xml に項目があれば dist/ に置いてから更新する)
 if [ -f "$SITE_DIR/public/appcast.xml" ] && grep -q "<item>" "$SITE_DIR/public/appcast.xml"; then
@@ -104,8 +108,8 @@ cat <<DONE
 
 次は人間が行います。
 
-1. GitHub Release を作り、DMG をアップロードする
-     gh release create "v$VERSION" "$PWD/$DMG" --repo "$GITHUB_OWNER/koegaki" --title "Koegaki $VERSION" --notes "変更点を書く"
+1. GitHub Release を作り、DMG を2つ(版番号つき・なし)アップロードする
+     gh release create "v$VERSION" "$PWD/$DMG" "$PWD/$LATEST_DMG" --repo "$GITHUB_OWNER/koegaki" --title "Koegaki $VERSION" --notes "変更点を書く"
    (appcast の URL: ${DOWNLOAD_PREFIX}Koegaki-$VERSION.dmg と一致します)
 
 2. LP(appcast.xml を含むサイト)をデプロイする
